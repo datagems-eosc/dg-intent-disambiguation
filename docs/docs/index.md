@@ -52,3 +52,9 @@ The service only classifies. It never calls cross-dataset or in-dataset discover
     The Gateway's `/api/search/disambiguate-query` endpoint, served through the Task
     Orchestrator, rewrites unclear terms *inside* a query ("Zurich: the city or the
     canton?"). Intent disambiguation decides *which flow* should handle the query.
+
+## Contact
+
+For any questions, you can consult the [FAQ](faq.md), check if there is a relevant
+[issue](https://github.com/datagems-eosc/dg-intent-disambiguation/issues) answering your
+question or contact the [DataGEMS Help Desk](https://datagems.eu/contact-us/).

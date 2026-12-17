@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request
 
 from intent_disambiguation.auth import require_caller
 from intent_disambiguation.classifier import IntentClassifier
+from intent_disambiguation.errors import error_responses
 from intent_disambiguation.schemas import IntentRequest, IntentResponse
 
 router = APIRouter(prefix="/api/v1", tags=["Intent"])
@@ -17,12 +18,7 @@ def get_classifier(request: Request) -> IntentClassifier:
     "/intent",
     response_model=IntentResponse,
     summary="Decide whether the input asks for datasets or for an answer",
-    responses={
-        401: {"description": "Missing or invalid bearer token"},
-        403: {"description": "The calling client is not allowed"},
-        422: {"description": "Invalid request body"},
-        503: {"description": "The identity provider could not be reached"},
-    },
+    responses=error_responses(401, 403, 422, 503),
 )
 async def disambiguate_intent(
     body: IntentRequest,
@@ -42,5 +38,8 @@ async def disambiguate_intent(
     discovery. When the model is unavailable the service still answers with
     `ambiguous`, `degraded: true` and the raw input as `search_query`, so callers
     can fall back to asking the user.
+
+    Errors use the DataGEMS common error format; the codes are listed on the
+    documentation's *Status & Error Codes* page.
     """
     return await classifier.classify(body.query, body.context)

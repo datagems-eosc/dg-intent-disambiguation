@@ -53,8 +53,10 @@ class Settings:
             intent_max_tokens=int(_env("INTENT_MAX_TOKENS", "1024")),
             intent_min_confidence=float(_env("INTENT_MIN_CONFIDENCE", "0.6")),
             prompt_version=_env("PROMPT_VERSION", "v3"),
-            enable_auth=_env_bool("ENABLE_AUTH", False),
-            oidc_issuer=_env("OIDC_ISSUER", "https://datagems-dev.scayle.es/oauth/realms/dev"),
+            # On unless switched off explicitly, for local runs
+            enable_auth=_env_bool("ENABLE_AUTH", True),
+            # No default: the realm differs per environment
+            oidc_issuer=_env("OIDC_ISSUER"),
             # Set to an empty string to skip the audience check
             oidc_audience=os.environ.get("OIDC_AUDIENCE", "dg-intent-disambiguation").strip()
             or None,

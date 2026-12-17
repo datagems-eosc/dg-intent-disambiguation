@@ -6,8 +6,9 @@ This page summarizes the security-relevant aspects of the Intent Disambiguation 
 
 The intent endpoint accepts bearer tokens issued by the
 [DataGEMS AAI](https://datagems-eosc.github.io/dg-aai) (Keycloak). Authentication is
-switched on with `ENABLE_AUTH=true`, which is the setting in every deployment; with
-`ENABLE_AUTH=false` (the default for local runs) the endpoint is open.
+on by default (`ENABLE_AUTH=true`); `ENABLE_AUTH=false` opens the endpoint and is meant
+for local runs only. With authentication on, the service does not start unless
+`OIDC_ISSUER` is set.
 
 When enabled, each request to `POST /api/v1/intent` must carry:
 
@@ -23,18 +24,23 @@ The token is accepted only if all of these checks pass:
 | Issuer | `iss` must equal `OIDC_ISSUER`. |
 | Expiry | `exp` is required and checked, with 30 seconds of leeway. |
 | Audience | `aud` must contain `OIDC_AUDIENCE` (default `dg-intent-disambiguation`). An empty value skips this check. |
-| Role | The token's realm roles (`realm_access.roles`) must include `user` or `dg_user`, or one of the privileged roles `dg_admin`, `dg_system`, `dg_dataset-curator`. |
+| Role | The token's realm roles (`realm_access.roles`) must include `dg_user`, or one of the privileged roles `dg_admin`, `dg_system`, `dg_dataset-curator`. A token with only `dg_dataset-uploader`, or the legacy role `user`, is refused. |
 
-These are the same checks cross-dataset discovery applies, with this service's own
-audience in place of `cross-dataset-discovery-api`. The Gateway API calls the service with
+The roles follow the
+[DataGEMS AAI security model](https://datagems-eosc.github.io/dg-aai/latest/security/).
+Dataset context grants are not checked: the endpoint reads no dataset's data or
+metadata. `context.dataset_ids` is only counted, as a hint for the model. The Gateway API calls the service with
 the token-exchange flow, as it does for other DataGEMS services, so the token represents
 the original user; the AAI adds the `dg-intent-disambiguation` audience to it.
 
-| Outcome | Status |
-|---|---|
-| Missing token, bad signature, wrong issuer or audience, expired | `401 Unauthorized` |
-| Valid token without a user or privileged realm role | `403 Forbidden` |
-| Signing keys cannot be fetched from the AAI | `503 Service Unavailable` |
+| Outcome | Status | Code |
+|---|---|---|
+| No token | `401 Unauthorized` | `AUTH_TOKEN_MISSING` |
+| Bad signature, wrong issuer or audience, expired | `401 Unauthorized` | `AUTH_TOKEN_INVALID` |
+| Valid token without `dg_user` or a privileged realm role | `403 Forbidden` | `AUTH_ROLE_REQUIRED` |
+| Signing keys cannot be fetched from the AAI | `503 Service Unavailable` | `AUTH_UNAVAILABLE` |
+
+The responses use the common error format; see [Status & Error Codes](error-codes.md).
 
 The health and documentation endpoints (`/`, `/monitoring/*`, `/swagger`, `/redoc`,
 `/openapi.json`) do not require a token.

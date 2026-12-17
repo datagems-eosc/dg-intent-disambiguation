@@ -1,7 +1,7 @@
 import uuid
 
+from intent_disambiguation.errors import CORRELATION_HEADER
 from intent_disambiguation.llm import ScayleError
-from intent_disambiguation.main import CORRELATION_HEADER
 from intent_disambiguation.schemas import MAX_QUERY_LENGTH
 
 from .conftest import model_answer
@@ -141,7 +141,17 @@ def test_health_check_reports_unreachable_scayle(client, fake_llm):
 
     assert response.status_code == 200
     assert response.json()["status"] == "degraded"
-    assert "cannot connect" in response.json()["scayle"]["message"]
+    assert response.json()["scayle"]["model_available"] is False
+
+
+def test_health_check_does_not_expose_the_scayle_error(client, fake_llm):
+    fake_llm.error = ScayleError("GET models: cannot connect (ConnectError('10.0.0.7:32443'))")
+
+    assert "10.0.0.7" not in client.get("/monitoring/health-check").text
+
+
+def test_health_check_reports_the_release(client):
+    assert client.get("/monitoring/health-check").json()["version"].startswith("v")
 
 
 def test_openapi_and_swagger_are_served(client):
