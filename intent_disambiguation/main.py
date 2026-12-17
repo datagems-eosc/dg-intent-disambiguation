@@ -1,22 +1,22 @@
-import re
 import time
-import uuid
 from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import FastAPI, Request, Response
 
-from intent_disambiguation import __version__
+from intent_disambiguation import APP_VERSION, __version__
 from intent_disambiguation.auth import TokenVerifier
 from intent_disambiguation.classifier import ChatModel, IntentClassifier, PromptTemplate
 from intent_disambiguation.config import Settings, get_settings
+from intent_disambiguation.errors import (
+    CORRELATION_HEADER,
+    incoming_or_new_correlation_id,
+    install_error_handlers,
+)
 from intent_disambiguation.llm import ScayleClient
 from intent_disambiguation.logging_setup import logger, setup_logging
 from intent_disambiguation.routes import health, intent
 
-# Header the Gateway API uses to correlate a request across DataGEMS services
-CORRELATION_HEADER = "x-tracking-correlation"
-_VALID_CORRELATION_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 # Probe endpoints are hit every minute; keep them out of the access log
 _QUIET_PATHS = {"/", "/monitoring/ready"}
 
@@ -28,9 +28,9 @@ keyword query for the discovery step.
 
 
 async def correlation_and_access_log(request: Request, call_next) -> Response:
-    correlation_id = request.headers.get(CORRELATION_HEADER, "")
-    if not _VALID_CORRELATION_ID.match(correlation_id):
-        correlation_id = str(uuid.uuid4())
+    correlation_id = incoming_or_new_correlation_id(request.headers.get(CORRELATION_HEADER))
+    # Read by the error handlers, which may run outside this middleware (unhandled errors)
+    request.state.correlation_id = correlation_id
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(DGCorrelationId=correlation_id)
 
@@ -72,20 +72,31 @@ def create_app(
         enable_thinking=settings.intent_enable_thinking,
         max_tokens=settings.intent_max_tokens,
     )
-    if settings.enable_auth and token_verifier is None:
+    if settings.enable_auth and token_verifier is None and settings.oidc_issuer:
         token_verifier = TokenVerifier.from_settings(settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        if settings.enable_auth and token_verifier is None:
+            # Fails the startup: a deployment without its realm must not serve requests
+            raise RuntimeError(
+                "OIDC_ISSUER must be set when ENABLE_AUTH is on "
+                "(set ENABLE_AUTH=false for local runs only)"
+            )
         logger.info(
             "Starting Intent Disambiguation Service",
-            version=__version__,
+            version=APP_VERSION,
             root_path=settings.base_url,
             model=settings.intent_model,
             thinking=settings.intent_enable_thinking,
             prompt_version=classifier.prompt.version,
             auth=settings.enable_auth,
         )
+        if not settings.enable_auth:
+            logger.warning(
+                "ENABLE_AUTH is off: the intent endpoint accepts requests without a token. "
+                "Use this for local runs only."
+            )
         yield
         close = getattr(llm, "aclose", None)
         if close is not None:
@@ -107,13 +118,14 @@ def create_app(
     app.state.token_verifier = token_verifier
 
     app.middleware("http")(correlation_and_access_log)
+    install_error_handlers(app)
     app.include_router(intent.router)
     app.include_router(health.router)
 
     @app.get("/", tags=["Health"])
     async def read_root() -> dict:
         """Liveness probe."""
-        return {"service": "dg-intent-disambiguation", "version": __version__}
+        return {"service": "dg-intent-disambiguation", "version": APP_VERSION}
 
     return app
 

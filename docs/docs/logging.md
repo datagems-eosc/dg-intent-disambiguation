@@ -47,10 +47,12 @@ the Gateway API's log tracking so that the two can be joined:
 | `Intent classified` | INFO | `intent`, `model_intent` (before the confidence threshold), `confidence`, `query_length`, `latency_ms` |
 | `Intent input` | DEBUG | `query`, `search_query` |
 | `Intent model unavailable, falling back to ambiguous` | WARNING | `error`, `latency_ms` |
-| `Token rejected` | WARNING | `reason`, `status` |
+| `Token rejected` | WARNING | `reason`, `code` (the error code returned) |
 | `Caller missing a required role` | WARNING | `required_roles`, `user_roles`, `UserId`, `ClientId` |
 | `Cannot fetch the identity provider keys` | ERROR | `error` |
 | `Health check completed` | INFO | `report` |
+| `SCAYLE health check failed` | WARNING | `error` |
+| `Unhandled error` | ERROR | `path`, `DGCorrelationId`, the stack trace |
 
 Example, with `LOG_JSON=true`:
 

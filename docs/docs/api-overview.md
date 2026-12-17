@@ -52,7 +52,7 @@ Decides whether the text a user typed asks for datasets or for an answer.
   "query": "What was the mean temperature in Athens in 2020?",
   "context": {
     "domain": "weather",
-    "dataset_ids": ["9b25bc46-8bd3-4f7f-94b4-52dbc38c130f"],
+    "dataset_ids": ["00000000-0000-4000-8000-000000000001"],
     "history": ["Show me the temperature datasets for Greece"]
   }
 }

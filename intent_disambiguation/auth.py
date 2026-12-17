@@ -3,11 +3,12 @@ from typing import Any
 
 import jwt
 import structlog
-from fastapi import HTTPException, Request, Security
+from fastapi import Request, Security
 from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from intent_disambiguation.config import Settings
+from intent_disambiguation.errors import ServiceError
 from intent_disambiguation.logging_setup import logger
 
 bearer = HTTPBearer(auto_error=False)
@@ -15,17 +16,18 @@ bearer = HTTPBearer(auto_error=False)
 # Asymmetric algorithms only: a token signed with a shared secret is never accepted.
 _ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "ES256"]
 
-# Same role policy as the other DataGEMS services (e.g. cross-dataset discovery): end
-# users carry "user" or "dg_user"; administrators, curators and system pipelines carry a
-# privileged realm role and are accepted too.
-USER_ROLES = frozenset({"user", "dg_user"})
+# DataGEMS AAI static roles (datagems-eosc/dg-feature-tracking#8): user callers need
+# dg_user; administrators, system clients and curators are accepted without it. The
+# endpoint reads no dataset, so dataset context grants do not apply.
+USER_ROLES = frozenset({"dg_user"})
 PRIVILEGED_ROLES = frozenset({"dg_admin", "dg_system", "dg_dataset-curator"})
+ACCEPTED_ROLES = USER_ROLES | PRIVILEGED_ROLES
 
 
 class TokenRejected(Exception):
-    def __init__(self, status_code: int, detail: str):
+    def __init__(self, code: str, detail: str):
         super().__init__(detail)
-        self.status_code = status_code
+        self.code = code
         self.detail = detail
 
 
@@ -33,8 +35,8 @@ class TokenVerifier:
     """Validate DataGEMS AAI (Keycloak) access tokens.
 
     Checks the signature against the realm's published keys, the issuer, the
-    expiry and the audience, then that the caller holds a user or privileged realm
-    role. Keys are cached for an hour.
+    expiry and the audience, then that the caller holds ``dg_user`` or a privileged
+    realm role. Keys are cached for an hour.
     """
 
     def __init__(
@@ -73,9 +75,9 @@ class TokenVerifier:
             key = self._jwks.get_signing_key_from_jwt(token).key
         except jwt.PyJWKClientConnectionError as exc:
             logger.error("Cannot fetch the identity provider keys", error=str(exc))
-            raise TokenRejected(503, "Cannot verify the token right now") from exc
+            raise TokenRejected("AUTH_UNAVAILABLE", "Cannot verify the token right now") from exc
         except (jwt.PyJWKClientError, jwt.DecodeError) as exc:
-            raise TokenRejected(401, "Invalid authentication token") from exc
+            raise TokenRejected("AUTH_TOKEN_INVALID", "Invalid authentication token") from exc
 
         try:
             claims = jwt.decode(
@@ -88,18 +90,22 @@ class TokenVerifier:
                 options={"require": ["exp", "iss"], "verify_aud": self._audience is not None},
             )
         except jwt.PyJWTError as exc:
-            raise TokenRejected(401, "Invalid authentication token") from exc
+            raise TokenRejected("AUTH_TOKEN_INVALID", "Invalid authentication token") from exc
 
-        roles = set(claims.get("realm_access", {}).get("roles", []))
-        if not roles & (USER_ROLES | PRIVILEGED_ROLES):
+        roles = set((claims.get("realm_access") or {}).get("roles") or [])
+        if not roles & ACCEPTED_ROLES:
             logger.warning(
                 "Caller missing a required role",
-                required_roles=sorted(USER_ROLES | PRIVILEGED_ROLES),
+                required_roles=sorted(ACCEPTED_ROLES),
                 user_roles=sorted(roles),
                 UserId=claims.get("sub"),
                 ClientId=claims.get("azp") or claims.get("client_id"),
             )
-            raise TokenRejected(403, "Caller does not have a required role")
+            raise TokenRejected(
+                "AUTH_ROLE_REQUIRED",
+                "Your account is not allowed to use this service. "
+                "Ask a DataGEMS administrator for access.",
+            )
         return claims
 
 
@@ -111,18 +117,22 @@ async def require_caller(
     settings: Settings = request.app.state.settings
     if not settings.enable_auth:
         return None
-    if credentials is None:
-        raise HTTPException(401, "Missing bearer token", headers={"WWW-Authenticate": "Bearer"})
+    if credentials is None or not credentials.credentials:
+        raise ServiceError(
+            "AUTH_TOKEN_MISSING", "Missing bearer token", headers={"WWW-Authenticate": "Bearer"}
+        )
 
     verifier: TokenVerifier = request.app.state.token_verifier
     try:
         # Fetching keys does blocking I/O on a cache miss
         claims = await run_in_threadpool(verifier.verify, credentials.credentials)
     except TokenRejected as exc:
-        logger.warning("Token rejected", reason=exc.detail, status=exc.status_code)
-        raise HTTPException(
-            exc.status_code, exc.detail, headers={"WWW-Authenticate": "Bearer"}
-        ) from exc
+        logger.warning("Token rejected", reason=exc.detail, code=exc.code)
+        if exc.code == "AUTH_ROLE_REQUIRED":
+            raise ServiceError(
+                exc.code, exc.detail, context={"roles": sorted(ACCEPTED_ROLES)}
+            ) from exc
+        raise ServiceError(exc.code, exc.detail, headers={"WWW-Authenticate": "Bearer"}) from exc
 
     # Same field names as the Gateway's log tracking, so the two can be joined.
     structlog.contextvars.bind_contextvars(

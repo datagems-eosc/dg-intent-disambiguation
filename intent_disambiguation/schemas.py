@@ -48,7 +48,7 @@ class IntentRequest(BaseModel):
                 {
                     "query": "and per month?",
                     "context": {
-                        "dataset_ids": ["9b25bc46-8bd3-4f7f-94b4-52dbc38c130f"],
+                        "dataset_ids": ["00000000-0000-4000-8000-000000000001"],
                         "history": ["What was the mean temperature in Athens in 2020?"],
                     },
                 },

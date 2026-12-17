@@ -106,8 +106,8 @@ All settings are environment variables; see [.env.example](.env.example).
 | `INTENT_MAX_TOKENS` | `1024` | Includes reasoning tokens when thinking is on |
 | `INTENT_MIN_CONFIDENCE` | `0.6` | Lower confidence becomes `ambiguous` |
 | `PROMPT_VERSION` | `v3` | Selects `prompts/intent_<version>.yaml` |
-| `ENABLE_AUTH` | `false` | Require a DataGEMS AAI bearer token |
-| `OIDC_ISSUER` | dev realm | Token issuer; keys come from its JWKS endpoint |
+| `ENABLE_AUTH` | `true` | Require a DataGEMS AAI bearer token; `false` for local runs only |
+| `OIDC_ISSUER` | | Token issuer (the environment's realm); required when auth is on |
 | `OIDC_AUDIENCE` | `dg-intent-disambiguation` | Required `aud` value; empty skips the check |
 
 Logs are structured (structlog). Each request carries the Gateway's

@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 from intent_disambiguation.auth import TokenVerifier
+from intent_disambiguation.config import Settings
 from intent_disambiguation.main import create_app
 
 from .conftest import FakeLLM, make_settings
@@ -65,7 +66,11 @@ def test_valid_token_is_accepted():
 
 
 def test_missing_token_is_rejected():
-    assert call(make_client(), None).status_code == 401
+    response = call(make_client(), None)
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "AUTH_TOKEN_MISSING"
+    assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
 @pytest.mark.parametrize(
@@ -77,7 +82,10 @@ def test_missing_token_is_rejected():
     ids=["expired", "wrong-issuer"],
 )
 def test_invalid_claims_are_rejected(claims):
-    assert call(make_client(), make_token(**claims)).status_code == 401
+    response = call(make_client(), make_token(**claims))
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "AUTH_TOKEN_INVALID"
 
 
 def test_symmetric_token_is_rejected():
@@ -92,20 +100,45 @@ def test_garbage_token_is_rejected():
     assert call(client, "not-a-jwt").status_code == 401
 
 
-@pytest.mark.parametrize("role", ["user", "dg_user", "dg_admin", "dg_system", "dg_dataset-curator"])
-def test_user_and_privileged_roles_are_accepted(role):
-    token = make_token(realm_access={"roles": [role]})
-
-    assert call(make_client(), token).status_code == 200
+@pytest.mark.parametrize(
+    "claims",
+    [
+        # A user (with or without dataset grants: the endpoint reads no dataset)
+        {"realm_access": {"roles": ["dg_user", "offline_access"]}},
+        # An administrator, a system client (the Gateway's client token) and a curator,
+        # each without dg_user
+        {"realm_access": {"roles": ["dg_admin"]}},
+        {"realm_access": {"roles": ["dg_system"]}, "azp": "dg-app-api", "sub": "service-account"},
+        {"realm_access": {"roles": ["dg_dataset-curator"]}},
+    ],
+    ids=["user", "admin", "system-client", "curator"],
+)
+def test_dg_user_and_privileged_roles_are_accepted(claims):
+    assert call(make_client(), make_token(**claims)).status_code == 200
 
 
 @pytest.mark.parametrize(
     "claims",
-    [{"realm_access": {"roles": ["offline_access"]}}, {"realm_access": {}}],
-    ids=["other-roles", "no-roles"],
+    [
+        # The legacy realm role "user" no longer stands in for dg_user (issue #4)
+        {"realm_access": {"roles": ["user"]}},
+        # An uploader may onboard datasets but is not a platform user by itself
+        {"realm_access": {"roles": ["dg_dataset-uploader"]}},
+        {"realm_access": {"roles": ["offline_access"]}},
+        {"realm_access": {}},
+        {"realm_access": None},
+    ],
+    ids=["legacy-user", "uploader-only", "other-roles", "no-roles", "null-realm-access"],
 )
 def test_token_without_a_required_role_is_forbidden(claims):
-    assert call(make_client(), make_token(**claims)).status_code == 403
+    response = call(make_client(), make_token(**claims))
+
+    assert response.status_code == 403
+    body = response.json()
+    assert body["code"] == "AUTH_ROLE_REQUIRED"
+    assert body["visibility"] == "user"
+    assert "dg_user" in body["context"]["roles"]
+    assert "user" not in body["context"]["roles"]
 
 
 def test_token_for_another_audience_is_rejected():
@@ -120,9 +153,27 @@ def test_audience_check_can_be_disabled():
 
 
 def test_unreachable_identity_provider_returns_503():
-    client = make_client(FakeJWKS(error=jwt.PyJWKClientConnectionError("down")))
+    client = make_client(FakeJWKS(error=jwt.PyJWKClientConnectionError("down at 10.0.0.7")))
 
-    assert call(client, make_token()).status_code == 503
+    response = call(client, make_token())
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "AUTH_UNAVAILABLE"
+    assert "10.0.0.7" not in response.text
+
+
+def test_auth_is_on_by_default(monkeypatch):
+    monkeypatch.delenv("ENABLE_AUTH", raising=False)
+
+    assert Settings.from_env().enable_auth is True
+
+
+def test_startup_fails_without_an_issuer():
+    app = create_app(settings=make_settings(enable_auth=True, oidc_issuer=""), llm=FakeLLM())
+
+    with pytest.raises(RuntimeError, match="OIDC_ISSUER"):
+        with TestClient(app):
+            pass
 
 
 def test_probes_do_not_need_a_token():

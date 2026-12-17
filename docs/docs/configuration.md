@@ -44,17 +44,18 @@ ConfigMap, and the credentials from a Vault-backed Secret (see
 
 | Variable | Default | Description |
 |---|---|---|
-| `ENABLE_AUTH` | `false` | Require a DataGEMS AAI bearer token on the intent endpoint. `true` in every deployment. |
-| `OIDC_ISSUER` | `https://datagems-dev.scayle.es/oauth/realms/dev` | Expected token issuer. Signing keys are fetched from `{OIDC_ISSUER}/protocol/openid-connect/certs`. |
+| `ENABLE_AUTH` | `true` | Require a DataGEMS AAI bearer token on the intent endpoint. Set `false` for local runs only; the service then logs a warning at startup. |
+| `OIDC_ISSUER` | | Expected token issuer, the realm of the environment. Signing keys are fetched from `{OIDC_ISSUER}/protocol/openid-connect/certs`. Required when `ENABLE_AUTH` is on: without it the service does not start. |
 | `OIDC_AUDIENCE` | `dg-intent-disambiguation` | The token's `aud` must contain this value. Set it to an empty value to skip the check. |
 | `OIDC_VERIFY_SSL` | `true` | Verify the certificate of the AAI when fetching keys. |
 
 ## Authentication
 
 With `ENABLE_AUTH=true` the service accepts tokens issued by the realm in `OIDC_ISSUER`
-that carry the `OIDC_AUDIENCE` audience and one of the realm roles `user` or `dg_user`, or one of the privileged roles `dg_admin`, `dg_system`, `dg_dataset-curator`. This follows
-cross-dataset discovery, which requires the `cross-dataset-discovery-api` audience and the
-same roles. The AAI must therefore add the `dg-intent-disambiguation` audience to the
+that carry the `OIDC_AUDIENCE` audience and the realm role `dg_user`, or one of the
+privileged roles `dg_admin`, `dg_system`, `dg_dataset-curator`, as the
+[DataGEMS AAI security model](https://datagems-eosc.github.io/dg-aai/latest/security/)
+requires. The AAI must therefore add the `dg-intent-disambiguation` audience to the
 tokens the Gateway exchanges for this service.
 
 See [Security](security.md#authentication) for the full list of checks and the resulting

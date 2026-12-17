@@ -3,7 +3,7 @@
   "info": {
     "title": "DataGEMS Intent Disambiguation",
     "description": "\nDecides whether text typed into the DataGEMS search box asks for **datasets**\n(cross-dataset discovery) or for an **answer** (in-dataset discovery), and returns a\nkeyword query for the discovery step.\n",
-    "version": "0.3.0"
+    "version": "1.0.0"
   },
   "paths": {
     "/api/v1/intent": {
@@ -12,7 +12,7 @@
           "Intent"
         ],
         "summary": "Decide whether the input asks for datasets or for an answer",
-        "description": "Classify the text a user typed into the home-page search box.\n\n* **dataset_search**: the user wants to find datasets; run cross-dataset discovery.\n* **question**: the user wants an answer; find datasets with cross-dataset discovery,\n  then run in-dataset discovery on them.\n* **ambiguous**: both are plausible; ask the user which one they meant.\n* **out_of_scope**: not a data request.\n\n`search_query` is an English keyword version of the input for cross-dataset\ndiscovery. When the model is unavailable the service still answers with\n`ambiguous`, `degraded: true` and the raw input as `search_query`, so callers\ncan fall back to asking the user.",
+        "description": "Classify the text a user typed into the home-page search box.\n\n* **dataset_search**: the user wants to find datasets; run cross-dataset discovery.\n* **question**: the user wants an answer; find datasets with cross-dataset discovery,\n  then run in-dataset discovery on them.\n* **ambiguous**: both are plausible; ask the user which one they meant.\n* **out_of_scope**: not a data request.\n\n`search_query` is an English keyword version of the input for cross-dataset\ndiscovery. When the model is unavailable the service still answers with\n`ambiguous`, `degraded: true` and the raw input as `search_query`, so callers\ncan fall back to asking the user.\n\nErrors use the DataGEMS common error format; the codes are listed on the\ndocumentation's *Status & Error Codes* page.",
         "operationId": "disambiguate_intent_api_v1_intent_post",
         "requestBody": {
           "content": {
@@ -36,16 +36,64 @@
             }
           },
           "401": {
-            "description": "Missing or invalid bearer token"
+            "description": "`AUTH_TOKEN_MISSING`, `AUTH_TOKEN_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "403": {
-            "description": "The calling client is not allowed"
+            "description": "`AUTH_ROLE_REQUIRED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "422": {
-            "description": "Invalid request body"
+            "description": "`VALIDATION_ERROR`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "503": {
-            "description": "The identity provider could not be reached"
+            "description": "`AUTH_UNAVAILABLE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Any other client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Any other server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -85,7 +133,7 @@
           "Health"
         ],
         "summary": "Check Health",
-        "description": "Report whether SCAYLE is reachable and the configured model is listed.\n\nAlways returns HTTP 200 from a live pod; a problem shows up as `status: degraded`.\n\n```json\n{\n    \"status\": \"healthy\",\n    \"version\": \"0.2.0\",\n    \"scayle\": {\"status\": \"healthy\", \"model\": \"qwen3.8-flash-next\", \"model_available\": true}\n}\n```",
+        "description": "Report whether SCAYLE is reachable and the configured model is listed.\n\nAlways returns HTTP 200 from a live pod; a problem shows up as `status: degraded`.\n`version` is the release tag the image was built from, `commit` its commit (when known).\n\n```json\n{\n    \"status\": \"healthy\",\n    \"version\": \"v1.0.0\",\n    \"commit\": \"0123abc...\",\n    \"scayle\": {\"status\": \"healthy\", \"model\": \"qwen3.8-flash-next\", \"model_available\": true}\n}\n```",
         "operationId": "check_health_monitoring_health_check_get",
         "responses": {
           "200": {
@@ -130,6 +178,87 @@
   },
   "components": {
     "schemas": {
+      "ErrorResponse": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "examples": [
+              "dg-intent-disambiguation"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "examples": [
+              "AUTH_TOKEN_INVALID"
+            ]
+          },
+          "visibility": {
+            "type": "string",
+            "title": "Visibility",
+            "description": "`user` or `system`",
+            "examples": [
+              "system"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "correlationId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlationid"
+          },
+          "causes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Causes",
+            "description": "Errors of called services. Always empty: this service calls none."
+          },
+          "detail": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail",
+            "description": "Kept from before the common format"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "code",
+          "visibility",
+          "message"
+        ],
+        "title": "ErrorResponse",
+        "description": "The common DataGEMS error object, on every 4XX and 5XX response."
+      },
       "Intent": {
         "type": "string",
         "enum": [
@@ -211,7 +340,7 @@
           {
             "context": {
               "dataset_ids": [
-                "9b25bc46-8bd3-4f7f-94b4-52dbc38c130f"
+                "00000000-0000-4000-8000-000000000001"
               ],
               "history": [
                 "What was the mean temperature in Athens in 2020?"

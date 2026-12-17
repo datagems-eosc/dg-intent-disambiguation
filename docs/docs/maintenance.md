@@ -71,18 +71,34 @@ benchmark, and switch with `PROMPT_VERSION`. See
 
 ### Calls Rejected with 401 or 403
 
-A `Token rejected` warning with status 401 usually means the token does not carry the
+A `Token rejected` warning with code `AUTH_TOKEN_INVALID` usually means the token does not carry the
 `dg-intent-disambiguation` audience (an AAI configuration issue) or has expired. A
 `Caller missing a required role` warning (403) lists the roles the token had. See
 [Security](security.md#authentication).
 
 ## Releases
 
-1. Bump `version` in `pyproject.toml` and `intent_disambiguation/__init__.py`.
-2. Push a tag `vX.Y.Z`. The Docker publish workflow builds and pushes
-   `ghcr.io/datagems-eosc/dg-intent-disambiguation:vX.Y.Z`.
-3. Update the image tag in the deployment repository and apply it.
-4. Publish the documentation for the new version with the Deploy Docs workflow.
+Releases follow the DataGEMS release process
+([dg-feature-tracking#7](https://github.com/datagems-eosc/dg-feature-tracking/issues/7)):
+SemVer tags `vMAJOR.MINOR.PATCH` on `main`, one milestone per release, release notes per
+version, and deployment only through the deployment repositories.
+
+1. Issues for the next release go to the open `vNext` milestone. Label breaking changes
+   `breaking-change`.
+2. Pick the version from the milestone's content (breaking: MAJOR, feature: MINOR,
+   fixes only: PATCH) and rename the milestone from `vNext` to it, e.g. `v1.1.0`.
+3. Bump `version` in `pyproject.toml` and `intent_disambiguation/__init__.py`, run
+   `uv lock`, and add a `## v1.1.0` section to `CHANGELOG.md`: what changed, breaking
+   changes, and the versions of other components the release needs.
+   `scripts/release_notes.sh HEAD` previews the notes.
+4. Push the tag `v1.1.0` on `main`. The Docker publish workflow runs the tests, builds
+   `ghcr.io/datagems-eosc/dg-intent-disambiguation:v1.1.0` and publishes the GitHub
+   Release: the `CHANGELOG.md` section, the commits since the previous tag and the
+   milestone's closed issues.
+5. Close the milestone and open a new `vNext`.
+6. Change the image tag in `dg-intent-disambiguation-deployment-dev` and apply it.
+   Production moves only with a platform release.
+7. Publish the documentation for the new version with the Deploy Docs workflow.
 
 ## Security Scans
 

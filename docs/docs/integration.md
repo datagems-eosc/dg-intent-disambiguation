@@ -33,7 +33,7 @@ Swagger: `https://datagems-dev.scayle.es/dg-intent-disambiguation/swagger`
   "query": "What was the mean temperature in Athens in 2020?",
   "context": {
     "domain": "weather",
-    "dataset_ids": ["9b25bc46-8bd3-4f7f-94b4-52dbc38c130f"],
+    "dataset_ids": ["00000000-0000-4000-8000-000000000001"],
     "history": ["Earlier user message"]
   }
 }
@@ -73,9 +73,14 @@ Swagger: `https://datagems-dev.scayle.es/dg-intent-disambiguation/swagger`
 |---|---|
 | 200 | Always when the request is valid, including when the model is down (`degraded: true`) |
 | 401 | Missing, expired or invalid token |
-| 403 | The token has no `user`, `dg_user` or privileged realm role |
+| 403 | The token has neither `dg_user` nor a privileged realm role |
 | 422 | Invalid body (blank or overlong query, malformed `dataset_ids`) |
 | 503 | The AAI keys could not be fetched to check the token |
+
+Every error status comes with a body in the common DataGEMS error format (`source`,
+`code`, `visibility`, `message`, `correlationId`). The codes are listed in
+[Status & Error Codes](error-codes.md). `AUTH_ROLE_REQUIRED` and `VALIDATION_ERROR` have
+`visibility: user`; the others are `system`.
 
 Latency is about 0.7 s typical and 1.1 s at the 95th percentile. Set a client timeout of about 30 s:
 the service's own call to SCAYLE times out after 20 s.
@@ -115,6 +120,6 @@ Following the existing `service-*.json` files:
 
 The service validates tokens the way cross-dataset discovery does: signature, issuer,
 expiry, the audience `dg-intent-disambiguation` (cross-dataset discovery requires
-`cross-dataset-discovery-api`), and the realm role `user` or `dg_user` (or `dg_admin`,
+`cross-dataset-discovery-api`), and the realm role `dg_user` (or `dg_admin`,
 `dg_system`, `dg_dataset-curator`). The exchanged token the Gateway sends must therefore
 carry the `dg-intent-disambiguation` audience, which the AAI adds.
